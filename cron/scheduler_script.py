@@ -498,6 +498,19 @@ def _run_job_script(
         # env itself — no raw copy at the spawn site (test_subprocess_env_guard).
         env = build_subprocess_env(strip_launch_profile=True)
         env.update(env_overlay)
+        # A cron script must never act as a user. The scheduler can execute inside a live
+        # session's context (notification-triggered catch-up, manual `cronjob run`), and
+        # _inject_session_context_env then bridges THAT session's identity into the child.
+        # Observed: a cron job invoking a fixed-account CLI received
+        # HERMES_SESSION_USER_NAME=<whoever triggered the tick> and was rejected as account
+        # impersonation, so its scheduled reminders failed. Strip the bridged *identity*
+        # here to restore the contract that scheduled scripts run without a session
+        # identity. Routing/delivery hints (HERMES_CRON_AUTO_DELIVER_*, platform, chat) and
+        # HERMES_DELEGATED_CHILD_CONTEXT are deliberately left untouched.
+        for _k in ("HERMES_SESSION_USER_NAME", "HERMES_SESSION_USER_ID",
+                   "HERMES_SESSION_USER_ID_ALT", "HERMES_SESSION_KEY",
+                   "HERMES_SESSION_MESSAGE_ID", "HERMES_UI_SESSION_ID"):
+            env.pop(_k, None)
         # Subprocess cwd only (default: scripts-dir parent). NEVER os.chdir() the process.
         # Use the job's workdir as the subprocess cwd when configured, otherwise default to the scripts-dir
         # parent (back-compat). NEVER mutate the Python process cwd — that would leak into concurrent
