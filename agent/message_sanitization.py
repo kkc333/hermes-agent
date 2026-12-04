@@ -280,9 +280,14 @@ def _repair_tool_call_arguments(raw_args: str, tool_name: str = "?") -> str:
         )
         return escaped
 
+    try:
+        json.loads(raw_stripped)
+        _json_error = "parsed but repair rejected"
+    except Exception as _exc:  # diagnostic: name/position of the malformed JSON
+        _json_error = f"{type(_exc).__name__}: {_exc}"
     logger.warning(
-        "Unrepairable tool_call arguments for %s — replaced with empty object (was: %s)",
-        tool_name, raw_stripped[:_FULL_ARGS_LOG_BOUND],
+        "Unrepairable tool_call arguments for %s — replaced with empty object (was: %s) [json_error: %s]",
+        tool_name, raw_stripped[:_FULL_ARGS_LOG_BOUND], _json_error,
     )
     return "{}"
 
