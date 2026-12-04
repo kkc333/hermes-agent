@@ -1396,10 +1396,24 @@ def cache_document_from_bytes(data: bytes, filename: str) -> str:
     """Save raw document bytes to the cache as ``doc_{uuid12}_{original_name}`` and return
     the absolute path; raises ValueError if the sanitized path escapes the cache directory."""
     cache_dir = get_document_cache_dir()
-    # Sanitize: strip directory components, null bytes, and control characters
-    safe_name = (Path(filename).name if filename else "document").replace("\x00", "").strip()
+    # Sanitize: strip directory components, null bytes, and control characters.
+    # Some transports deliver attachment names percent-encoded and unbounded; unquote
+    # before saving, then cap the stem. Otherwise a long CJK title stays %XX-encoded
+    # (up to 9 bytes per character) and blows past NAME_MAX (255 bytes) -> Errno 63
+    # "File name too long" and the attachment is lost.
+    from urllib.parse import unquote as _unquote
+    try:
+        decoded = _unquote(filename) if filename else ""
+    except Exception:
+        decoded = filename or ""
+    safe_name = (Path(decoded).name if decoded else "document").replace("\x00", "").strip()
     if not safe_name or safe_name in {".", ".."}:
         safe_name = "document"
+    _stem, _ext = os.path.splitext(safe_name)
+    _ext = _ext[:20]
+    while len(_stem.encode("utf-8")) > 180:
+        _stem = _stem[:-1]
+    safe_name = (_stem or "document") + _ext
     filepath = cache_dir / f"doc_{uuid.uuid4().hex[:12]}_{safe_name}"
     # Final safety check: ensure path stays inside cache dir
     if not filepath.resolve().is_relative_to(cache_dir.resolve()):
